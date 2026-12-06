@@ -1,14 +1,14 @@
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Scanner;
 
 public class TimeTracker {
-
     private static String currentTask = null;
     private static Instant startTime = null;
-    private static final Map<String, Duration> taskLog = new HashMap<>();
+    // LinkedHashMap keeps tasks in the order you started them
+    private static final Map<String, Duration> taskLog = new LinkedHashMap<>();
 
     public static void main(String[] args) {
         Scanner scanner = new Scanner(System.in);
@@ -20,7 +20,9 @@ public class TimeTracker {
             String input = scanner.nextLine().trim();
 
             if (input.equalsIgnoreCase("exit")) {
-                stopCurrentTask();
+                if (currentTask != null) {
+                    stopCurrentTask();
+                }
                 printReport();
                 System.out.println("Exiting Time Tracker. Goodbye!");
                 break;
@@ -28,13 +30,11 @@ public class TimeTracker {
                 stopCurrentTask();
             } else if (input.equalsIgnoreCase("report")) {
                 printReport();
+            } else if (input.equalsIgnoreCase("start")) {
+                System.out.println("Please specify a task name (e.g., 'start Coding').");
             } else if (input.toLowerCase().startsWith("start ")) {
                 String taskName = input.substring(6).trim();
-                if (taskName.isEmpty()) {
-                    System.out.println("Please specify a task name (e.g., 'start Coding').");
-                } else {
-                    startTask(taskName);
-                }
+                startTask(taskName);
             } else {
                 System.out.println("Unknown command. Use: start <task>, stop, report, or exit.");
             }
@@ -44,9 +44,14 @@ public class TimeTracker {
 
     private static void startTask(String taskName) {
         if (currentTask != null) {
+            if (currentTask.equalsIgnoreCase(taskName)) {
+                System.out.println("'" + currentTask + "' is already running.");
+                return;
+            }
             stopCurrentTask(); // Auto-switch: stop the active task first
         }
-        currentTask = taskName;
+        // Reuse existing casing if the task was logged earlier (e.g., "coding" -> "Coding")
+        currentTask = findExistingTaskName(taskName);
         startTime = Instant.now();
         System.out.println("Started tracking: '" + currentTask + "'");
     }
@@ -59,8 +64,8 @@ public class TimeTracker {
 
         Duration elapsed = Duration.between(startTime, Instant.now());
         taskLog.put(currentTask, taskLog.getOrDefault(currentTask, Duration.ZERO).plus(elapsed));
-
         System.out.printf("Stopped '%s' (+%s)%n", currentTask, formatDuration(elapsed));
+
         currentTask = null;
         startTime = null;
     }
@@ -72,21 +77,39 @@ public class TimeTracker {
             return;
         }
 
+        Duration grandTotal = Duration.ZERO;
+
         for (Map.Entry<String, Duration> entry : taskLog.entrySet()) {
+            String task = entry.getKey();
             Duration total = entry.getValue();
-            // Include live time if the task is currently active
-            if (entry.getKey().equals(currentTask) && startTime != null) {
+            boolean isActive = task.equals(currentTask) && startTime != null;
+
+            if (isActive) {
                 total = total.plus(Duration.between(startTime, Instant.now()));
             }
-            System.out.printf("%-20s : %s%n", entry.getKey(), formatDuration(total));
+            grandTotal = grandTotal.plus(total);
+
+            System.out.printf("%-20s : %s%s%n", task, formatDuration(total), isActive ? " (active)" : "");
         }
 
-        // Handle case where current task hasn't been logged to the map yet
+        // Handle case where the active task hasn't been stopped/logged to the map yet
         if (currentTask != null && !taskLog.containsKey(currentTask)) {
             Duration live = Duration.between(startTime, Instant.now());
+            grandTotal = grandTotal.plus(live);
             System.out.printf("%-20s : %s (active)%n", currentTask, formatDuration(live));
         }
+
         System.out.println("----------------------------");
+        System.out.printf("%-20s : %s%n", "TOTAL", formatDuration(grandTotal));
+    }
+
+    private static String findExistingTaskName(String taskName) {
+        for (String existing : taskLog.keySet()) {
+            if (existing.equalsIgnoreCase(taskName)) {
+                return existing;
+            }
+        }
+        return taskName;
     }
 
     private static String formatDuration(Duration duration) {
